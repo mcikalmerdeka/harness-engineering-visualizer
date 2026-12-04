@@ -1,5 +1,9 @@
 # Harness Engineering Visualizer
 
+<p align="center">
+  <img src="assets/header.png" alt="Harness Engineering — the runtime around the model" width="100%" />
+</p>
+
 **See what the model sees, what it can do, and what happens next.**
 
 An interactive Streamlit app that executes and visualizes a complete agent-harness run end to end. Configure the harness, inspect the exact context, watch the model/tool loop, and read the immutable trace.
