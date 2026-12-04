@@ -1,8 +1,12 @@
-"""Agent tools for external operations"""
+"""Agent tools and their model-facing JSON schemas."""
 
+from __future__ import annotations
+
+from collections.abc import Sequence
 from datetime import datetime
-from langchain.tools import tool
-from config import logger_app
+from typing import Any
+
+from langchain_core.tools import BaseTool, tool
 
 
 @tool
@@ -36,54 +40,60 @@ def calculate_metric(metric_name: str, values: str) -> str:
     Returns:
         A human-readable string containing the official computed metric.
     """
-    logger_app.info(f"Tool 'calculate_metric' invoked: metric={metric_name}, values={values}")
-    
     try:
-        nums = [float(x.strip()) for x in values.split(",")]
-        logger_app.debug(f"Parsed values: {nums}")
-
+        nums = [float(value.strip()) for value in values.split(",")]
         metric = metric_name.lower()
-        result = None
 
         if metric == "nrr":
-            # Net Revenue Retention = retained revenue / starting revenue
             if len(nums) >= 2 and nums[1] != 0:
                 result = (nums[0] / nums[1]) * 100
-                output = f"Net Revenue Retention (NRR): {result:.2f}%"
-                logger_app.info(f"Calculated NRR: {result:.2f}%")
-                return output
+                return f"Net Revenue Retention (NRR): {result:.2f}%"
 
         elif metric == "stam":
-            # Successful Transactions per Active Merchant
             if len(nums) >= 2 and nums[1] != 0:
                 result = nums[0] / nums[1]
-                output = f"STAM: {result:.2f} successful transactions per merchant"
-                logger_app.info(f"Calculated STAM: {result:.2f}")
-                return output
+                return f"STAM: {result:.2f} successful transactions per merchant"
 
         elif metric == "payment_success_rate":
-            # Adjusted Payment Success Rate
             if len(nums) >= 2 and nums[1] != 0:
                 result = (nums[0] / nums[1]) * 100
-                output = f"Payment Success Rate (Adjusted): {result:.2f}%"
-                logger_app.info(f"Calculated Payment Success Rate: {result:.2f}%")
-                return output
+                return f"Payment Success Rate (Adjusted): {result:.2f}%"
 
-        warning_msg = (
+        return (
             f"Metric '{metric_name}' could not be computed. "
             "Please verify the metric name and input values."
         )
-        logger_app.warning(f"Failed to compute metric '{metric_name}' with values {nums}")
-        return warning_msg
 
-    except Exception as e:
-        error_msg = f"Error computing metric '{metric_name}': {str(e)}"
-        logger_app.error(error_msg)
-        return error_msg
+    except Exception as exc:  # noqa: BLE001 - tool errors are observations, not crashes
+        return f"Error computing metric '{metric_name}': {exc}"
+
 
 @tool
 def get_current_time() -> str:
-    """Get the current date and time"""
-    current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    logger_app.debug(f"Tool 'get_current_time' invoked: {current_time}")
-    return current_time
+    """Get the current date and time."""
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+TOOLS: dict[str, BaseTool] = {
+    "calculate_metric": calculate_metric,
+    "get_current_time": get_current_time,
+}
+DEFAULT_ENABLED_TOOLS: tuple[str, ...] = tuple(TOOLS)
+
+
+def tool_schema(tool: BaseTool) -> dict[str, Any]:
+    """Return the exact JSON schema bound to the model for one tool."""
+    schema = getattr(tool, "tool_call_schema", None) or getattr(tool, "args_schema", None)
+    if schema is None:
+        return {}
+    if isinstance(schema, dict):
+        return schema
+    model_json_schema = getattr(schema, "model_json_schema", None)
+    if callable(model_json_schema):
+        return model_json_schema()
+    return {}
+
+
+def tool_schemas(enabled: Sequence[str]) -> list[dict[str, Any]]:
+    """Return schemas for the enabled tools, preserving registry order."""
+    return [tool_schema(TOOLS[name]) for name in enabled if name in TOOLS]

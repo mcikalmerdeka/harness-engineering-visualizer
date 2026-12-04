@@ -16,5 +16,24 @@ wheels/
 logs/
 *.log
 
-# Reference files
-references/
+# Other files
+other/
+
+# AXIOM
+.agents/
+.env.axiom
+opencode.json
+
+# Superpowers SDD workspace (local execution scratch)
+docs/
+.superpowers/
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+
+# Reference app (never production)
+reference_revamp_3/
+
+# Streamlit secrets
+.streamlit/secrets.toml

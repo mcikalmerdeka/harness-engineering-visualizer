@@ -1,8 +1,11 @@
 faiss-cpu>=1.13.2
-gradio>=6.5.1
-langchain>=1.2.8
 langchain-community>=0.4.1
+langchain-core>=1.2.6
 langchain-openai>=1.1.7
-python-dotenv>=1.2.1
-tiktoken>=0.12.0
+langchain-text-splitters>=1.2.0
 pypdf>=6.6.2
+python-dotenv>=1.2.1
+streamlit>=1.68.0
+tiktoken>=0.12.0
+# Streamlit server dependency: keep the proxy-safe uvicorn version
+uvicorn>=0.52.0

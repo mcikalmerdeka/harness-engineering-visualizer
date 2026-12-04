@@ -1,17 +1,36 @@
 [project]
-name = "context-engineering"
-version = "0.1.0"
-description = "Context Engineering Visualizer - Demonstrates information flow in LLM agents"
+name = "harness-engineering-visualizer"
+version = "2.0.0"
+description = "Visualize a complete agent harness: context, tools, loop, and trace"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 dependencies = [
     "faiss-cpu>=1.13.2",
-    "gradio>=6.5.1",
-    "ipykernel>=7.1.0",
-    "langchain>=1.2.8",
     "langchain-community>=0.4.1",
+    "langchain-core>=1.2.6",
     "langchain-openai>=1.1.7",
+    "langchain-text-splitters>=1.2.0",
     "pypdf>=6.6.2",
     "python-dotenv>=1.2.1",
+    "streamlit>=1.68.0",
     "tiktoken>=0.12.0",
+    "uvicorn>=0.52.0",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+extend-exclude = [".agents", ".venv", "reference_revamp_3", "logs", "faiss_index_store", "data"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]

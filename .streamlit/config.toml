@@ -1,0 +1,59 @@
+[theme]
+baseRadius = "10px"
+buttonRadius = "10px"
+showWidgetBorder = true
+showSidebarBorder = true
+linkUnderline = false
+font = "'Manrope':https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap"
+headingFont = "'Newsreader':https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap"
+codeFont = "'JetBrains Mono':https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap"
+baseFontSize = 15
+headingFontSizes = ["38px", "28px", "22px", "18px", "16px", "14px"]
+headingFontWeights = [600, 600, 600, 600, 500, 500]
+chartCategoricalColors = ["#2563EB", "#D97706", "#7C3AED", "#16A34A", "#DC2626", "#0891B2", "#64748B"]
+
+[theme.light]
+primaryColor = "#1D4ED8"
+backgroundColor = "#FAF9F6"
+secondaryBackgroundColor = "#F0EEE7"
+textColor = "#1C1917"
+linkColor = "#1D4ED8"
+borderColor = "#DED9CF"
+dataframeBorderColor = "#DED9CF"
+dataframeHeaderBackgroundColor = "#F0EEE7"
+greenColor = "#15803D"
+redColor = "#B91C1C"
+orangeColor = "#B45309"
+blueColor = "#1D4ED8"
+violetColor = "#6D28D9"
+grayColor = "#57534E"
+
+[theme.dark]
+primaryColor = "#2563EB"
+backgroundColor = "#0F1115"
+secondaryBackgroundColor = "#1A1D24"
+textColor = "#F5F3EE"
+linkColor = "#93C5FD"
+borderColor = "#2E3440"
+dataframeBorderColor = "#2E3440"
+dataframeHeaderBackgroundColor = "#1A1D24"
+greenColor = "#4ADE80"
+redColor = "#F87171"
+orangeColor = "#FBBF24"
+blueColor = "#60A5FA"
+violetColor = "#A78BFA"
+grayColor = "#A8A29E"
+
+[theme.light.sidebar]
+backgroundColor = "#F0EEE7"
+
+[theme.dark.sidebar]
+backgroundColor = "#141821"
+
+[server]
+enableXsrfProtection = true
+# Same-origin by default. Add trusted embedding origins to corsAllowedOrigins if needed.
+enableCORS = true
+
+[browser]
+gatherUsageStats = false
