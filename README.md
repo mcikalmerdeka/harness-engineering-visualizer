@@ -1,614 +1,272 @@
+# Harness Engineering Visualizer
+
+**See what the model sees, what it can do, and what happens next.**
+
+An interactive Streamlit app that executes and visualizes a complete agent-harness run end to end. Configure the harness, inspect the exact context, watch the model/tool loop, and read the immutable trace.
+
 ---
-title: Context Engineering Visualizer
-emoji: 🧠
-colorFrom: blue
-colorTo: yellow
-sdk: gradio
-sdk_version: 6.5.1
-app_file: main.py
-pinned: false
-license: mit
-short_description: Visualize AI agent context window information flow
-tags:
-  - langchain
-  - context-engineering
-  - rag
-  - educational
-  - visualization
+
+## What is harness engineering?
+
+**Context engineering** decides what information enters the model's context window.
+
+**Harness engineering** designs the entire runtime around the model:
+
+- what context it receives,
+- what actions it can take,
+- how observations return,
+- what state and memory persist,
+- what limits and policies apply,
+- how the run is observed and evaluated.
+
+Context is one stage of the harness, not the whole product.
+
+```text
+Harness
+  = context assembly
+  + tool interface
+  + execution loop
+  + state and memory
+  + limits and policies
+  + observability and trace
+```
+
+This app makes each layer visible with a **real trace** built from actual model and tool events, not a hand-drawn approximation.
+
 ---
-# Context Engineering Visualizer
 
-[![](assets/project_header.png)](https://huggingface.co/spaces/mcikalmerdeka/context-engineering-visualizer)
+## The four stages
 
-A professional educational tool that demonstrates how information flows into an AI agent's context window before inference. Built with LangChain and Gradio.
+### 1 · Configure
 
-Application deployed on Hugging Face: [Context Engineering Visualizer](https://huggingface.co/spaces/mcikalmerdeka/context-engineering-visualizer)
+Make the harness's design choices explicit before a run:
 
-## What Is Context Engineering?
+- **GPT-6 Luna** only, with reasoning effort `None`, `Low`, `Medium`, or `High`.
+- Editable system prompt.
+- Tool allowlist for `calculate_metric` and `get_current_time`.
+- Conversation memory window with visible truncation.
+- FAISS retrieval toggle, top-k, and index rebuild action.
+- Max model calls, timeout, and tool-error policy (`Stop` / `Continue`).
 
-> **Context engineering is the practice of deliberately deciding what information an AI model sees, when it sees it, and in what format.**
+Changes apply to the next run. Recorded traces keep their original configuration.
 
-Most developers only focus on prompt engineering (optimizing the wording of queries). But the real power comes from **context engineering**: designing the entire information flow into your model.
+### 2 · Context
 
-### Context Engineering vs. Prompt Engineering
+Inspect the exact input before spending a model call:
 
-| Aspect             | Prompt Engineering | Context Engineering       |
-| ------------------ | ------------------ | ------------------------- |
-| **Focus**    | Wording            | Information flow          |
-| **Scope**    | Single message     | Entire system             |
-| **Strategy** | Optimize phrasing  | Optimize context assembly |
-| **Tools**    | Text tricks        | RAG, memory, tools        |
+- Token budget by layer: system, history, retrieved knowledge, query, tool schemas, formatting.
+- The actual system, history, and human messages.
+- Retrieved chunks with source, page, and FAISS distance.
+- The exact JSON tool schemas bound to the model.
+- Raw context JSON for download.
 
-Think of it this way:
+The preview is the run contract. If the configuration, query, chat history, or index changes, the preview is marked stale and cannot be run until it is refreshed.
 
-> **Prompt engineering shapes how you ask. Context engineering shapes what the model understands.**
+### 3 · Run
 
-## What Goes Into "Context"?
+Execute the previewed context through an explicit loop:
 
-When you call an LLM, you're not just sending a prompt. You're sending a **multi-layered context window**:
+1. model call,
+2. tool call(s) if requested,
+3. tool observation returned to the model,
+4. repeat until a final answer, a limit, or an error.
 
-1. **System Instructions**: Stable behavioral guidelines
-2. **Conversation History**: Recent interactions for continuity
-3. **Retrieved Knowledge (RAG)**: Relevant documents from a knowledge base
-4. **User Query**: The current question or request
-5. **Available Tools**: External functions the agent can use
+Every step records latency, token usage, arguments, results, and errors. The run ends with an explicit stop reason. Chat follow-ups each build a fresh context and record their own immutable trace.
 
-Most developers only optimize layer #4 (the user query). **Context engineering optimizes all five layers.**
+### 4 · Trace
 
-## The Four Principles of Context Engineering
+Inspect any completed run:
 
-### 1. Relevance: Only Include What Helps
+- Query, timestamps, duration, stop reason, model calls, tool calls, and token usage.
+- The config snapshot and a diff against the current configuration.
+- The full context snapshot.
+- A filterable step timeline (`All`, `Model`, `Tool`, `Error`, `Stop`).
+- Raw runtime messages and downloadable raw trace JSON.
+- Reuse the query in the Context stage.
 
-```python
-# Bad: Dump everything
-docs = vectorstore.get_all_documents()  # 1000+ docs, 50k tokens
+---
 
-# Good: Retrieve top-k relevant
-docs = retriever.invoke(query, k=2)  # 2 docs, ~100 tokens
-```
+## Why GPT-6 Luna uses the Responses API
 
-More context ≠ better answers. Noise hurts performance and costs money.
+GPT-6 Luna rejects function tools with `reasoning_effort` on `/v1/chat/completions`. This app always uses `ChatOpenAI(..., use_responses_api=True)`, which supports tools and reasoning effort together. No temperature is sent.
 
-### 2. Structure: Organize Information Clearly
+| Model | Provider | Model ID | Effort levels | Default |
+| --- | --- | --- | --- | --- |
+| GPT-6 Luna | OpenAI | `gpt-6-luna` | None, Low, Medium, High | Low |
 
-```python
-# Bad: Mix everything together
-context = f"{system_prompt} {docs} {history} {query} {tools}"
+Embeddings use OpenAI `text-embedding-3-small` over the tracked FAISS index.
 
-# Good: Clear layers
-context = f"""System Instructions:
-{system_prompt}
-
-Conversation History:
-{history}
-
-Retrieved Knowledge:
-{docs}
-
-Current Question:
-{query}"""
-```
-
-Models perform better when they can distinguish between different types of information.
-
-### 3. Timing: Retrieve Information When Needed
-
-```python
-# Bad: Pre-load everything
-def __init__(self):
-    self.all_docs = load_entire_database()  # Loaded once
-  
-# Good: Dynamic retrieval
-def process_query(self, query: str):
-    docs = self.retriever.invoke(query)  # Retrieved per-query
-```
-
-Don't front-load information. Fetch what you need, when you need it.
-
-### 4. Consistency: Use Stable Patterns
-
-```python
-# Stable system prompt
-self.system_prompt = "You are a data analyst assistant..."
-
-# Predictable temperature
-self.llm = ChatOpenAI(model="gpt-4.1-mini", temperature=0)
-
-# Reusable context assembly
-def assemble_context(self, query):
-    return {
-        "system": self.system_prompt,
-        "history": self.memory.get_recent(n=4),
-        "knowledge": self.retrieve(query, k=2),
-        "query": query
-    }
-```
-
-Consistency reduces randomness and improves reliability.
+---
 
 ## Features
 
-This visualizer demonstrates all four principles in action:
+- **Real harness trace** — model steps, tool calls, observations, errors, latency, usage, and stop reason.
+- **Explicit loop** — max model calls, timeout, tool allowlist, and tool-error policy enforced in code.
+- **Immutable traces** — config and context snapshots travel with each run.
+- **Context preview** — the exact messages and tool schemas, with a token budget.
+- **Structured retrieval** — FAISS chunks with page labels, sources, and distances.
+- **Visible memory** — history truncation is recorded, never silent.
+- **Provider usage** — prompt, completion, total, and reasoning tokens where available; estimates are labeled.
+- **Per-turn chat traces** — every assistant message links to its own run.
+- **Native Streamlit design** — Cobalt & Parchment light/dark theme, no custom CSS.
+- **Setup-aware UI** — missing key, missing index, stale preview, and failed runs are recoverable states.
 
-- **Interactive Chat Interface**: Clean, modern chatbot UI with conversation history
-- **Visual Context Breakdown**: Custom stacked container visualization showing proportional token distribution
-- **Advanced RAG Integration**: FAISS vector store with PDF document processing and optimized chunking strategy
-- **Conversation Memory**: Smart truncation of conversation history
-- **Specialized Tool System**: Metric calculation tools that defer to centralized computation logic
-- **Real-time Token Tracking**: See exactly how tokens are distributed across context layers
-- **Metadata Display**: Retrieved chunks include source page information for traceability
-- **Collapsible Sidebar**: Settings and example questions in an easy-to-access sidebar
+---
 
-## Project Structure
+## Project structure
 
+```text
+app.py                          # Streamlit composition root
+harnessviz/
+  config.py                     # paths, constants, secrets
+  logging_config.py             # console + best-effort file logging
+  prompts.py                    # system prompt and scenarios
+  models.py                     # GPT-6 Luna + embeddings
+  trace.py                      # immutable trace contract
+  memory.py                     # history window and truncation
+  context.py                    # exact message/layer snapshot
+  knowledge.py                  # FAISS load/rebuild + structured retrieval
+  tools.py                      # tool registry and JSON schemas
+  runner.py                     # explicit harness loop
+  session.py                    # session keys and resets
+  runtime.py                    # cached embeddings and knowledge base
+  ui.py                         # shared presentation helpers
+  views/
+    configure.py                # stage 1
+    context.py                  # stage 2
+    run.py                      # stage 3
+    trace.py                    # stage 4
+    about.py                    # sidebar About panel
+scripts/
+  rebuild_index.py              # rebuild the FAISS index
+tests/                          # pytest + Streamlit AppTest suite
+.streamlit/config.toml          # Cobalt & Parchment theme
 ```
-context-engineering-visualizer/
-├── app/
-│   ├── __init__.py
-│   ├── agent.py               # Main agent implementation
-│   ├── visualizer.py          # Context visualization logic
-│   ├── memory.py              # Conversation memory management
-│   ├── knowledge.py           # RAG knowledge base with FAISS
-│   ├── tools.py               # Agent tools (metric calculations)
-│   ├── ui.py                  # Gradio interface
-│   └── process_knowledge.py   # Script to create FAISS index
-├── config/
-│   ├── __init__.py
-│   └── settings.py            # Application configuration
-├── data/
-│   └── Product Strategy & Decision Handbook — Atlas Pay.pdf
-├── faiss_index_store/         # Generated FAISS vector store (gitignored)
-├── main.py                    # Entry point
-├── pyproject.toml
-└── README.md
-```
 
-## Installation
+---
 
-1. Clone the repository:
+## Quick start
+
+### 1. Install
 
 ```bash
-git clone https://github.com/mcikalmerdeka/context-engineering-visualizer
+git clone https://github.com/mcikalmerdeka/context-engineering-visualizer.git
 cd context-engineering-visualizer
-```
-
-2. Install dependencies using uv:
-
-```bash
 uv sync
 ```
 
-3. Create a `.env` file with your OpenAI API key:
+Python 3.14 is required.
 
-```
-OPENAI_API_KEY=your_api_key_here
+### 2. Configure credentials
+
+Create a `.env` file in the project root:
+
+```env
+OPENAI_API_KEY=sk-proj-...
 ```
 
-4. Process the PDF and create the FAISS index:
+Get a key from [OpenAI Platform](https://platform.openai.com/api-keys). The app also reads Streamlit secrets on Community Cloud.
+
+### 3. Run
 
 ```bash
-python app/process_knowledge.py
+uv run streamlit run app.py
 ```
 
-This will:
+Open `http://localhost:8501`.
 
-- Load the Product Strategy PDF document
-- Split it into optimized chunks (800 chars with 150 char overlap)
-- Create embeddings using OpenAI `text-embedding-3-small`
-- Save the FAISS index to `faiss_index_store/`
-- Display all chunks with metadata and statistics
+### 4. Rebuild the index (only if needed)
 
-## Usage
-
-Run the Gradio application:
+The tracked FAISS index is used by default. Rebuild it when the source PDF or embedding model changes:
 
 ```bash
-python main.py
+uv run python -m scripts.rebuild_index
 ```
 
-The interface will launch at `http://127.0.0.1:7860`
+---
 
-## Interface Overview
+## How to use
 
-The Gradio interface features:
+1. **Configure** the prompt, effort, tools, memory, retrieval, and limits.
+2. **Context** — write a query, preview the exact context, and inspect the token budget.
+3. **Run** — execute the harness and watch the model/tool loop.
+4. **Trace** — compare the run's config with the current one, filter the timeline, and download the raw JSON.
+5. **Chat** — ask follow-ups after the first run; every answer links to its own trace.
 
-1. **Collapsible Sidebar**: Contains settings and sequential example questions organized by scenario
-2. **Chat Interface**: Main conversation area with user messages on the right, assistant on the left
-3. **Context Window Breakdown**: Visual stacked container showing proportional token distribution
-4. **Detailed Layer Contents**: Expandable section with full content of each context layer
+Example scenarios:
 
-### Visual Context Breakdown
+- What is STAM and why is it our North Star metric?
+- Calculate STAM with 125,000 successful transactions and 500 active merchants.
+- Why did AtlasPay build fraud detection in-house instead of buying it?
+- How does AtlasPay prioritize features?
 
-The visualizer uses a custom stacked container visualization (similar to a database cylinder) where each layer's height is proportional to its token usage. When you ask a question, you'll see:
+The handbook intentionally omits metric formulas. Calculations must go through the `calculate_metric` tool, which models a centralized metrics service.
 
-- **System Instructions** (Blue): Stable behavioral guidelines
-- **Conversation History** (Purple): Recent messages for context
-- **Retrieved Knowledge** (Green): Relevant documents from RAG
-- **User Query** (Orange): Your current question
-- **Available Tools** (Red): Functions the agent can call
+---
 
-Each section displays:
+## Stop reasons
 
-- Layer name and purpose
-- Token count and percentage
-- Proportional visual representation
+| Stop reason | Meaning |
+| --- | --- |
+| `final_answer` | The model returned a final answer. |
+| `max_steps` | The model-call limit was reached first. |
+| `timeout` | The run exceeded its timeout. |
+| `tool_error` | A tool failed and the policy stopped the run. |
+| `model_error` | The model call failed. |
 
-Notice what's happening:
+Failed runs keep their partial trace. Chat turns that do not finish still appear in the transcript with an error explanation and a trace link.
 
-- Only **2 relevant documents** retrieved (not the entire knowledge base)
-- **Clear separation** between instructions, data, and query
-- **Token-efficient** design
-- **Tools available** but only called when needed
+---
 
-The model receives exactly what it needs, no more, no less.
+## Testing and linting
 
-### Scenario Examples
-
-The interface includes five sequential scenarios in the sidebar demonstrating an **internal company knowledge assistant** for AtlasPay:
-
-**Scenario 1: Understanding STAM (North Star Metric)**
-
-1. What is STAM and why is it our North Star metric?
-2. Calculate STAM if we have 125,000 successful transactions and 500 active merchants
-3. What does this STAM value tell us about merchant engagement?
-
-**Scenario 2: Net Revenue Retention Analysis**
-
-1. What is Net Revenue Retention (NRR) and why is it important?
-2. Calculate NRR if we have $2.5M retained revenue from $2M starting revenue
-3. Is this NRR performance good based on our product goals?
-
-**Scenario 3: Payment Success Rate Monitoring**
-
-1. What is Adjusted Payment Success Rate and how is it used?
-2. Calculate the payment success rate with 48,500 successful payments out of 50,000 valid attempts
-3. Does this meet our platform reliability standards?
-
-**Scenario 4: Product Strategy & Decision Making**
-
-1. What are AtlasPay's core product principles?
-2. Why did we decide to build our fraud detection in-house instead of buying a vendor solution?
-3. What were the trade-offs in that decision?
-
-**Scenario 5: Feature Prioritization**
-
-1. How does AtlasPay prioritize features?
-2. What are our strategic goals for 2025-2027?
-3. Should we prioritize a feature with Customer Impact=5, Revenue Impact=4, Strategic Alignment=5, Engineering Effort=3?
-
-These scenarios demonstrate:
-
-- **Advanced RAG retrieval**: Semantic search over product strategy documentation
-- **Specialized tool usage**: Metric calculations using centralized computation logic
-- **Context awareness**: Using conversation history for follow-up questions
-- **Source traceability**: Retrieved chunks include page metadata
-
-### Key Insight: Document Structure vs. Computation Logic
-
-The Product Strategy Handbook **intentionally omits calculation formulas** for metrics like STAM, NRR, and Payment Success Rate. Instead, it references the "official metrics service" or "centralized metrics system."
-
-This design pattern demonstrates:
-
-1. **Separation of concerns**: Documentation describes *what* and *why*, not *how*
-2. **Single source of truth**: Formulas live in one place (the tool), preventing drift
-3. **Tool dependency**: The agent must call `calculate_metric` tool for computations
-4. **Real-world modeling**: Mirrors how actual organizations structure their knowledge
-
-The third question in each scenario showcases context engineering - the agent understands follow-ups because we engineered the context to include relevant history and retrieved documentation.
-
-## Using the Interface
-
-1. **Open the sidebar** to see settings and example questions
-2. **Enable/disable context visualization** using the checkbox
-3. **Follow the sequential scenarios** to understand how context engineering works
-4. **Ask your own questions** about business metrics
-5. **Expand the Context Window Breakdown** to see the visual token distribution
-6. **View detailed layer contents** by expanding the nested accordion
-
-The interface is designed to be educational - each interaction shows you exactly how the context is assembled before being sent to the model.
-
-## Common Context Engineering Mistakes
-
-### Mistake 1: Dumping Entire Documents
-
-```python
-# Don't do this
-context = "\n".join(all_documents)  # 50,000 tokens
+```bash
+uv run pytest
+uv run ruff check .
 ```
 
-**Fix:** Use semantic search to retrieve only top-k relevant chunks.
+Tests run offline and mock the model. They cover the trace contract, context assembly, memory truncation, tool calculations, the explicit runner loop, and all four Streamlit stages.
 
-### Mistake 2: Sending Full Chat History
+---
 
-```python
-# Don't do this
-history = self.all_messages  # Entire conversation since session start
+## Streamlit Community Cloud
+
+1. Push the repository to GitHub.
+2. Create a Streamlit Cloud app with `app.py` as the entry point.
+3. Select Python 3.14 under Advanced settings.
+4. Add the secret:
+
+```toml
+OPENAI_API_KEY = "sk-proj-..."
 ```
 
-**Fix:** Smart truncation (last N messages) or summarization.
+5. Reboot the app.
 
-### Mistake 3: Mixing Instructions with Data
+Notes:
 
-```python
-# Don't do this
-prompt = f"You're a helpful assistant. Here's data: {data}. User asks: {query}"
-```
+- The FAISS index is tracked so the app can start without re-embedding the PDF.
+- Traces and chat are session-only; a page reload starts a fresh session.
+- The GitHub repository is the only deployment connection.
 
-**Fix:** Separate system instructions, data, and query into distinct layers.
+---
 
-### Mistake 4: Static Context
+## Limitations
 
-```python
-# Don't do this
-self.context = load_all_context()  # Loaded once, used forever
-```
+- Traces live only for the current browser session.
+- The tool allowlist is a policy simulation, not a sandbox.
+- Responses are not streamed.
+- Retrieval quality depends on the PDF, chunking, and embedding model.
+- Token estimates are labeled; provider-reported usage is separate.
+- Answers can be wrong; the trace shows the evidence to verify.
 
-**Fix:** Assemble context dynamically per query.
+---
 
-### Mistake 5: Ignoring Token Costs
+## Author
 
-```python
-# Don't do this
-# (No awareness of context size or cost)
-```
+Developed by **Muhammad Cikal Merdeka** — Data Analyst / Data Scientist
 
-**Fix:** Track token counts per layer. Visualize distribution. Optimize.
+[Email](mailto:mcikalmerdeka@gmail.com) · [GitHub](https://github.com/mcikalmerdeka) · [LinkedIn](https://www.linkedin.com/in/mcikalmerdeka)
 
-## Code Architecture
+## License
 
-### The Agent
-
-The main agent assembles context layer by layer:
-
-```python
-class ContextEngineeringAgent:
-    def process_query(self, user_query: str):
-        # Layer 1: System instructions (stable)
-        # Layer 2: Conversation history (recent only)
-        history_text = self.memory.get_history_text()
-  
-        # Layer 3: Retrieved knowledge (top-2 relevant)
-        retrieved_docs = self.knowledge_base.retrieve_relevant(user_query)
-  
-        # Layer 4: User query
-        # Layer 5: Tools (automatically handled by agent)
-  
-        # Assemble with clear structure
-        context_message = f"""Context from Knowledge Base:
-{retrieved_docs}
-
-Previous Conversation:
-{history_text}
-
-Current Question:
-{user_query}"""
-  
-        return self.agent.invoke({"messages": [{"role": "user", "content": context_message}]})
-```
-
-### The RAG Component (Relevance in Action)
-
-```python
-class KnowledgeBase:
-    def __init__(self, pdf_path: str, index_path: str, embedding_model: str, top_k: int = 3):
-        self.embeddings = OpenAIEmbeddings(model=embedding_model)
-        self.vectorstore = self._load_or_create_index(recreate=False)
-        self.top_k = top_k
-  
-    def _load_or_create_index(self, recreate: bool = False) -> FAISS:
-        # Load existing index or create from PDF
-        if not recreate and os.path.exists(self.index_path):
-            return FAISS.load_local(self.index_path, self.embeddings)
-    
-        # Load PDF and split into chunks
-        loader = PyPDFLoader(self.pdf_path)
-        documents = loader.load()
-    
-        text_splitter = RecursiveCharacterTextSplitter(
-            chunk_size=800,      # Optimized for structured content
-            chunk_overlap=150,   # Balance between context and redundancy
-            separators=["\n\n", "\n", ". ", ", ", " ", ""]
-        )
-        chunks = text_splitter.split_documents(documents)
-    
-        # Create and save FAISS index
-        vectorstore = FAISS.from_documents(chunks, self.embeddings)
-        vectorstore.save_local(self.index_path)
-        return vectorstore
-  
-    def retrieve_relevant(self, query: str, k: int = None) -> str:
-        """Retrieve top-k relevant chunks with metadata"""
-        docs = self.vectorstore.similarity_search(query, k=k or self.top_k)
-    
-        formatted_chunks = []
-        for i, doc in enumerate(docs, 1):
-            chunk_text = f"--- Chunk {i} ---\nMetadata: {doc.metadata}\n\n{doc.page_content}"
-            formatted_chunks.append(chunk_text)
-    
-        return "\n\n".join(formatted_chunks)
-```
-
-**Key RAG optimizations:**
-
-1. **Persistent index**: FAISS index saved to disk, loaded on startup (no re-embedding)
-2. **Smart chunking**: 800 char chunks with 150 overlap balances granularity and context
-3. **Separator hierarchy**: Respects paragraph > sentence > clause boundaries
-4. **Top-k retrieval**: Only 3 most relevant chunks (not entire document)
-5. **Metadata tracking**: Each chunk includes source page for traceability
-
-We process a 10+ page PDF into ~50 chunks, but only send the **top 3 most relevant** to the model. This is context engineering in action.
-
-### The Memory Component (Smart Truncation)
-
-```python
-class ConversationMemory:
-    def __init__(self, max_messages: int = 4):
-        self.messages = []
-        self.max_messages = max_messages
-  
-    def _truncate(self):
-        if len(self.messages) > self.max_messages:
-            self.messages = self.messages[-self.max_messages:]
-```
-
-We limit history to 4 messages. For longer conversations, this prevents context overflow while maintaining relevant continuity.
-
-**Note:** There are several approaches to handle conversation history when it becomes too long:
-
-- **Trimming**: Keep only the most recent N messages (used here)
-- **Summarization**: Compress older messages into summaries
-- **Deletion**: Permanently remove certain states
-- More info: [LangChain Memory Documentation](https://docs.langchain.com/oss/python/concepts/memory)
-
-### The Tool System (Specialized Computation)
-
-```python
-@tool
-def calculate_metric(metric_name: str, values: str) -> str:
-    """
-    Compute an official business metric using centralized metrics logic.
-  
-    This tool represents the company's authoritative metrics service.
-    Product strategy documents intentionally omit calculation formulas
-    and defer all computations to this tool to ensure consistency.
-  
-    Supported metrics:
-    - "stam": Successful Transactions per Active Merchant
-    - "nrr": Net Revenue Retention
-    - "payment_success_rate": Adjusted Payment Success Rate
-  
-    Args:
-        metric_name: Name of the metric to compute
-        values: Comma-separated numeric inputs (e.g., "125000, 500")
-  
-    Returns:
-        Human-readable string with computed metric
-    """
-    nums = [float(x.strip()) for x in values.split(",")]
-  
-    if metric_name.lower() == "stam":
-        result = nums[0] / nums[1]  # transactions / merchants
-        return f"STAM: {result:.2f} successful transactions per merchant"
-  
-    elif metric_name.lower() == "nrr":
-        result = (nums[0] / nums[1]) * 100  # retained / starting
-        return f"Net Revenue Retention (NRR): {result:.2f}%"
-  
-    # ... other metrics
-```
-
-**Design pattern:**
-
-- **Documentation separation**: PDF describes metrics conceptually, not computationally
-- **Single source of truth**: Formulas exist only in the tool
-- **Forced tool usage**: Agent cannot compute metrics from context alone
-- **Real-world modeling**: Mimics actual enterprise metric systems
-
-This ensures:
-
-1. **Consistency**: All metric calculations use same logic
-2. **Maintainability**: Formula changes update in one place
-3. **Auditability**: Tool calls are traceable
-4. **No hallucination**: Agent can't make up formulas
-
-## Configuration
-
-Edit `config/settings.py` to customize:
-
-```python
-class Settings:
-    # Model settings
-    MODEL_NAME = "gpt-4.1-mini"
-    TEMPERATURE = 0
-    EMBEDDING_MODEL = "text-embedding-3-small"
-  
-    # Memory settings
-    MAX_CONVERSATION_MESSAGES = 4
-  
-    # RAG settings
-    RAG_TOP_K = 3
-    FAISS_INDEX_PATH = "faiss_index_store"
-    PDF_PATH = "data/Product Strategy & Decision Handbook — Atlas Pay.pdf"
-  
-    # UI settings
-    GRADIO_SERVER_PORT = 7860
-  
-    # System prompt
-    SYSTEM_PROMPT = """You are an internal company knowledge assistant for AtlasPay..."""
-```
-
-## How to Practice Context Engineering
-
-### 1. Inspect Your Token Usage
-
-```python
-def count_tokens(text: str) -> int:
-    # Simple estimate: ~4 chars per token
-    return len(text) // 4
-
-print(f"Context size: {count_tokens(context)} tokens")
-```
-
-### 2. Separate Concerns
-
-```python
-# Instead of one blob, create layers
-context = {
-    "system": system_instructions,
-    "history": recent_messages,
-    "knowledge": retrieved_docs,
-    "query": user_question
-}
-```
-
-### 3. Experiment with Context Size
-
-```python
-# Try different values
-retriever = vectorstore.as_retriever(search_kwargs={"k": k})
-# Test k=1, k=2, k=5, k=10
-# Measure: quality vs. cost vs. latency
-```
-
-### 4. Treat Context as First-Class
-
-Don't think of context as "everything I stuff into the prompt." Think of it as a carefully engineered data pipeline with:
-
-- **Sources** (RAG, memory, tools)
-- **Filters** (relevance, recency, size)
-- **Transformations** (formatting, structuring)
-- **Quality checks** (token budgets, validation)
-
-## Key Takeaways
-
-1. **Context is multi-layered**: It's not just your prompt
-2. **Less is often more**: Relevant beats comprehensive
-3. **Structure matters**: Organization helps models reason
-4. **Dynamic beats static**: Assemble context per-query
-5. **Tokens cost money**: Engineering context saves budget
-
-## Why This Matters
-
-As AI systems mature, **context design is becoming the main differentiator**:
-
-1. **Larger context windows ≠ free intelligence**: A 1M token context window doesn't mean you should use it all
-2. **AI agents depend on state & memory**: Poor context management = inconsistent behavior
-3. **Cost optimization is critical**: Every token costs money
-4. **Reliability > raw capability**: A GPT-3.5 with good context beats GPT-4 with bad context
-
-## Technologies
-
-- **LangChain**: Agent framework, tools, and document processing
-- **OpenAI**: Language model (GPT-4.1-mini) and embeddings (text-embedding-3-small)
-- **FAISS**: Vector store for semantic search and RAG
-- **PyPDF**: PDF document loading and parsing
-- **Gradio**: Web interface
-- **Python 3.11+**
-
-## Contributing
-
-This is an educational project designed to help developers understand context engineering. Feel free to:
-
-- Open issues for bugs or suggestions
-- Submit pull requests for improvements
-- Use this as a learning resource for your own projects
+MIT
